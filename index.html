@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BaseGuard — DeFi Risk Monitor on Base</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.1/ethers.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #04080f;
+    --surface: #0b1622;
+    --surface2: #111e2e;
+    --border: #1a2f47;
+    --accent: #00d4ff;
+    --accent2: #0084ff;
+    --neon: #39ff14;
+    --warn: #ff6b35;
+    --danger: #ff2255;
+    --text: #c8ddef;
+    --muted: #5a7a9a;
+    --white: #e8f4ff;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+    cursor: crosshair;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,212,255,0.015) 2px,
+      rgba(0,212,255,0.015) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* Animated grid bg */
+  .grid-bg {
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.04) 1px, transparent 1px);
+    background-size: 60px 60px;
+    animation: gridMove 20s linear infinite;
+    pointer-events: none;
+  }
+
+  @keyframes gridMove {
+    0% { transform: translateY(0); }
+    100% { transform: translateY(60px); }
+  }
+
+  /* Glow blob */
+  .glow-blob {
+    position: fixed;
+    width: 500px;
+    height: 500px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(0,132,255,0.08) 0%, transparent 70%);
+    top: -100px;
+    right: -100px;
+    pointer-events: none;
+    animation: blobPulse 8s ease-in-out infinite;
+  }
+
+  @keyframes blobPulse {
+    0%, 100% { transform: scale(1); opacity: 0.6; }
+    50% { transform: scale(1.2); opacity: 1; }
+  }
+
+  /* HEADER */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 40px;
+    background: rgba(4,8,15,0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 22px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,212,255,0.5);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-shield {
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    box-shadow: 0 0 20px rgba(0,212,255,0.4);
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .network-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  .network-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent2);
+    box-shadow: 0 0 8px var(--accent2);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .connect-btn {
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 22px;
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all 0.3s;
+    box-shadow: 0 0 20px rgba(0,132,255,0.3);
+    text-transform: uppercase;
+  }
+
+  .connect-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 30px rgba(0,212,255,0.5);
+  }
+
+  .connect-btn.connected {
+    background: linear-gradient(135deg, var(--neon), #00aa00);
+    box-shadow: 0 0 20px rgba(57,255,20,0.3);
+  }
+
+  /* MAIN */
+  main {
+    position: relative;
+    max-width: 1300px;
+    margin: 0 auto;
+    padding: 40px 30px 80px;
+  }
+
+  /* HERO */
+  .hero {
+    text-align: center;
+    padding: 60px 20px 50px;
+    position: relative;
+  }
+
+  .hero-tag {
+    display: inline-block;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: 10px;
+    letter-spacing: 4px;
+    padding: 5px 16px;
+    border-radius: 4px;
+    margin-bottom: 24px;
+    text-transform: uppercase;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .hero h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: clamp(36px, 6vw, 80px);
+    line-height: 1;
+    color: var(--white);
+    letter-spacing: -1px;
+    margin-bottom: 12px;
+    animation: fadeUp 0.7s ease both;
+  }
+
+  .hero h1 span {
+    color: var(--accent);
+    text-shadow: 0 0 30px rgba(0,212,255,0.4);
+  }
+
+  .hero-sub {
+    font-size: 14px;
+    color: var(--muted);
+    letter-spacing: 1px;
+    line-height: 1.8;
+    max-width: 600px;
+    margin: 0 auto 40px;
+    font-family: 'Inter', sans-serif;
+    animation: fadeUp 0.8s ease both;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* STATS ROW */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 40px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s;
+    animation: fadeUp 0.6s ease both;
+  }
+
+  .stat-card:hover {
+    border-color: var(--accent);
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .stat-card:hover::before { opacity: 1; }
+
+  .stat-label {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .stat-value {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--white);
+    margin-bottom: 4px;
+  }
+
+  .stat-change {
+    font-size: 12px;
+    letter-spacing: 1px;
+  }
+
+  .up { color: var(--neon); }
+  .down { color: var(--danger); }
+  .neutral { color: var(--muted); }
+
+  /* GRID LAYOUT */
+  .dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 24px;
+    position: relative;
+    overflow: hidden;
+    animation: fadeUp 0.7s ease both;
+  }
+
+  .panel-wide { grid-column: span 2; }
+  .panel-full { grid-column: span 3; }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .panel-badge {
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  /* FEAR & GREED GAUGE */
+  .gauge-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .gauge-wrap {
+    position: relative;
+    width: 200px;
+    height: 110px;
+  }
+
+  .gauge-wrap svg { overflow: visible; }
+
+  .gauge-value-display {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+  }
+
+  .gauge-number {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 38px;
+    font-weight: 900;
+    line-height: 1;
+  }
+
+  .gauge-label {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+
+  .gauge-sentiment {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    letter-spacing: 2px;
+    color: var(--warn);
+    text-transform: uppercase;
+    padding: 8px 20px;
+    border: 1px solid var(--warn);
+    border-radius: 6px;
+    background: rgba(255,107,53,0.08);
+  }
+
+  /* PRICE TICKER */
+  .price-list { display: flex; flex-direction: column; gap: 12px; }
+
+  .price-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    background: var(--surface2);
+    border-radius: 8px;
+    border: 1px solid transparent;
+    transition: border-color 0.3s, background 0.3s;
+    cursor: default;
+  }
+
+  .price-row:hover {
+    border-color: var(--border);
+    background: #152030;
+  }
+
+  .coin-info { display: flex; align-items: center; gap: 12px; }
+
+  .coin-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: bold;
+  }
+
+  .coin-name { font-size: 13px; color: var(--white); letter-spacing: 0.5px; }
+  .coin-sym { font-size: 11px; color: var(--muted); }
+
+  .coin-price { text-align: right; }
+  .price-usd { font-size: 14px; color: var(--white); font-weight: 500; }
+  .price-pct { font-size: 11px; letter-spacing: 1px; margin-top: 2px; }
+
+  /* RISK METER */
+  .risk-body { display: flex; flex-direction: column; gap: 20px; }
+
+  .risk-score-big {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .risk-circle {
+    width: 90px;
+    height: 90px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    border: 3px solid var(--warn);
+    background: rgba(255,107,53,0.08);
+    box-shadow: 0 0 20px rgba(255,107,53,0.2);
+    flex-shrink: 0;
+  }
+
+  .risk-num {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 28px;
+    font-weight: 900;
+    color: var(--warn);
+  }
+
+  .risk-lbl { font-size: 9px; letter-spacing: 1px; color: var(--muted); margin-top: 2px; }
+
+  .risk-details { flex: 1; }
+  .risk-status {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 14px;
+    color: var(--warn);
+    margin-bottom: 6px;
+  }
+
+  .risk-desc { font-size: 12px; color: var(--muted); line-height: 1.7; font-family: 'Inter', sans-serif; }
+
+  .risk-bars { display: flex; flex-direction: column; gap: 10px; }
+
+  .risk-bar-row { display: flex; flex-direction: column; gap: 5px; }
+
+  .risk-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+
+  .risk-bar-track {
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .risk-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* PORTFOLIO */
+  .portfolio-empty {
+    text-align: center;
+    padding: 40px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 2;
+    font-family: 'Inter', sans-serif;
+  }
+
+  .portfolio-empty .big-icon { font-size: 40px; margin-bottom: 12px; }
+
+  .portfolio-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .portfolio-table th {
+    text-align: left;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .portfolio-table td {
+    padding: 12px 12px;
+    font-size: 13px;
+    color: var(--text);
+    border-bottom: 1px solid rgba(26,47,71,0.5);
+  }
+
+  .portfolio-table tr:hover td { background: rgba(0,212,255,0.03); }
+
+  /* DCA PLANNER */
+  .dca-form { display: flex; flex-direction: column; gap: 16px; }
+
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+
+  .form-label {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .form-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--white);
+    outline: none;
+    transition: border-color 0.3s;
+  }
+
+  .form-input:focus { border-color: var(--accent); }
+
+  .form-select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--white);
+    outline: none;
+    cursor: pointer;
+  }
+
+  .calc-btn {
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    padding: 12px;
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.3s;
+  }
+
+  .calc-btn:hover { box-shadow: 0 0 20px rgba(0,212,255,0.4); transform: translateY(-1px); }
+
+  .dca-result {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    display: none;
+  }
+
+  .dca-result.show { display: block; }
+
+  .dca-result-title {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  .dca-result-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+  }
+
+  .dca-metric { text-align: center; }
+  .dca-metric-val {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 18px;
+    color: var(--neon);
+    font-weight: 700;
+  }
+  .dca-metric-lbl { font-size: 10px; color: var(--muted); letter-spacing: 1px; margin-top: 4px; }
+
+  /* PANIC SHIELD */
+  .panic-items { display: flex; flex-direction: column; gap: 12px; }
+
+  .panic-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 14px;
+    background: var(--surface2);
+    border-radius: 8px;
+    border-left: 3px solid transparent;
+    transition: border-color 0.3s;
+  }
+
+  .panic-item:hover { border-left-color: var(--accent); }
+
+  .panic-icon { font-size: 20px; flex-shrink: 0; margin-top: 2px; }
+  .panic-text { flex: 1; }
+  .panic-title { font-size: 13px; color: var(--white); margin-bottom: 4px; }
+  .panic-desc { font-size: 12px; color: var(--muted); line-height: 1.6; font-family: 'Inter', sans-serif; }
+
+  .panic-status {
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    margin-top: 4px;
+  }
+
+  .status-red { background: rgba(255,34,85,0.15); color: var(--danger); border: 1px solid rgba(255,34,85,0.3); }
+  .status-warn { background: rgba(255,107,53,0.15); color: var(--warn); border: 1px solid rgba(255,107,53,0.3); }
+  .status-ok { background: rgba(57,255,20,0.1); color: var(--neon); border: 1px solid rgba(57,255,20,0.3); }
+
+  /* TICKER TAPE */
+  .ticker-wrap {
+    overflow: hidden;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 0;
+    margin-bottom: 30px;
+    position: relative;
+  }
+
+  .ticker-inner {
+    display: flex;
+    animation: ticker 30s linear infinite;
+    white-space: nowrap;
+    gap: 40px;
+  }
+
+  .ticker-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    letter-spacing: 1px;
+    padding: 0 20px;
+  }
+
+  .ticker-sym { color: var(--accent); font-weight: 700; }
+
+  @keyframes ticker {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+
+  /* WALLET INFO */
+  .wallet-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface2);
+    border: 1px solid var(--neon);
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--neon);
+    display: none;
+  }
+
+  /* ALERTS */
+  .alert-box {
+    background: rgba(255,34,85,0.06);
+    border: 1px solid rgba(255,34,85,0.3);
+    border-radius: 10px;
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    animation: slideIn 0.5s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-20px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .alert-icon { font-size: 20px; }
+  .alert-text { font-size: 13px; color: var(--warn); line-height: 1.6; font-family: 'Inter', sans-serif; }
+  .alert-text strong { color: var(--danger); font-family: 'Orbitron', sans-serif; font-size: 11px; letter-spacing: 1px; }
+
+  /* FOOTER */
+  footer {
+    text-align: center;
+    padding: 30px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  /* Loader dots */
+  .loading-dots::after {
+    content: '...';
+    animation: dots 1.5s infinite;
+  }
+
+  @keyframes dots {
+    0%, 20% { content: '.'; }
+    40% { content: '..'; }
+    60%, 100% { content: '...'; }
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 30px;
+    right: 30px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 14px 20px;
+    font-size: 13px;
+    color: var(--accent);
+    z-index: 9999;
+    transform: translateY(100px);
+    opacity: 0;
+    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    max-width: 300px;
+    box-shadow: 0 0 30px rgba(0,212,255,0.2);
+  }
+
+  .toast.show {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  @media (max-width: 900px) {
+    .dashboard-grid { grid-template-columns: 1fr; }
+    .panel-wide, .panel-full { grid-column: span 1; }
+    header { padding: 14px 20px; }
+    main { padding: 20px 16px 60px; }
+    .form-row { grid-template-columns: 1fr; }
+    .dca-result-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="grid-bg"></div>
+<div class="glow-blob"></div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-shield">⬡</div>
+    BASE<span style="color:var(--white)">GUARD</span>
+  </div>
+  <div class="header-right">
+    <div class="network-badge">
+      <div class="network-dot"></div>
+      BASE MAINNET
+    </div>
+    <div class="wallet-info" id="walletInfo">
+      <span>🟢</span>
+      <span id="walletAddr">0x...0000</span>
+    </div>
+    <button class="connect-btn" id="connectBtn" onclick="connectWallet()">
+      CONNECT WALLET
+    </button>
+  </div>
+</header>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<main>
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="hero-tag">⬡ BUILT ON BASE NETWORK</div>
+    <h1>YOUR CRYPTO<br><span>PANIC SHIELD</span></h1>
+    <p class="hero-sub">
+      The market is in extreme fear. 46+ consecutive days of fear, $300M+ liquidated in single events.
+      BaseGuard monitors your risk exposure in real-time so you trade with your brain, not your emotions.
+    </p>
+  </div>
+
+  <!-- ALERT BAR -->
+  <div class="alert-box">
+    <span class="alert-icon">⚠️</span>
+    <div class="alert-text">
+      <strong>MARKET ALERT</strong> — Extreme Fear conditions persist across crypto markets. Bitcoin is down ~47% from ATH. High leverage environments risk cascading liquidations. Review your risk score below before making any moves.
+    </div>
+  </div>
+
+  <!-- TICKER TAPE -->
+  <div class="ticker-wrap">
+    <div class="ticker-inner" id="tickerInner">
+      <!-- filled by JS -->
+    </div>
+  </div>
+
+  <!-- LIVE PRICE STATS -->
+  <div class="stats-row" id="statsRow">
+    <div class="stat-card">
+      <div class="stat-label">Bitcoin (BTC)</div>
+      <div class="stat-value" id="btcPrice"><span class="loading-dots">LOADING</span></div>
+      <div class="stat-change" id="btcChange">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Ethereum (ETH)</div>
+      <div class="stat-value" id="ethPrice"><span class="loading-dots">LOADING</span></div>
+      <div class="stat-change" id="ethChange">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Fear & Greed Index</div>
+      <div class="stat-value" id="fgiStat" style="color: var(--warn)">—</div>
+      <div class="stat-change" id="fgiLabel" style="color: var(--warn)">Loading...</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Market Dominance BTC</div>
+      <div class="stat-value" id="domStat">—</div>
+      <div class="stat-change neutral" id="domLabel">Calculating...</div>
+    </div>
+  </div>
+
+  <!-- DASHBOARD GRID -->
+  <div class="dashboard-grid">
+
+    <!-- FEAR & GREED GAUGE -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">FEAR & GREED</div>
+        <div class="panel-badge">LIVE</div>
+      </div>
+      <div class="gauge-container">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 200 110" width="200" height="110">
+            <!-- Background arc -->
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="#1a2f47" stroke-width="12" stroke-linecap="round"/>
+            <!-- Colored arc (will be updated) -->
+            <path id="gaugeArc" d="M 20 100 A 80 80 0 0 1 100 20" fill="none" stroke="#ff6b35" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 251"/>
+            <!-- Gradient stops -->
+            <defs>
+              <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#ff2255"/>
+                <stop offset="25%" stop-color="#ff6b35"/>
+                <stop offset="50%" stop-color="#ffd700"/>
+                <stop offset="75%" stop-color="#39ff14"/>
+                <stop offset="100%" stop-color="#00d4ff"/>
+              </linearGradient>
+              <path id="arcPath" d="M 20 100 A 80 80 0 0 1 180 100"/>
+            </defs>
+            <!-- Full arc gradient overlay -->
+            <path d="M 20 100 A 80 80 0 0 1 180 100" fill="none" stroke="url(#gaugeGrad)" stroke-width="12" stroke-linecap="round" opacity="0.2"/>
+            <!-- Needle -->
+            <line id="gaugeNeedle" x1="100" y1="100" x2="100" y2="28" stroke="white" stroke-width="2" stroke-linecap="round"
+              transform="rotate(-90, 100, 100)" style="transition: transform 1.5s cubic-bezier(0.4,0,0.2,1)"/>
+            <circle cx="100" cy="100" r="6" fill="white"/>
+          </svg>
+          <div class="gauge-value-display">
+            <div class="gauge-number" id="gaugeNum" style="color: var(--warn)">—</div>
+            <div class="gauge-label">/ 100</div>
+          </div>
+        </div>
+        <div class="gauge-sentiment" id="gaugeSentiment">LOADING...</div>
+        <div style="font-size:11px; color: var(--muted); text-align:center; line-height:1.7; font-family:'Inter',sans-serif; max-width: 200px;">
+          0 = Extreme Fear<br>100 = Extreme Greed
+        </div>
+      </div>
+    </div>
+
+    <!-- LIVE PRICES -->
+    <div class="panel panel-wide">
+      <div class="panel-header">
+        <div class="panel-title">LIVE PRICES</div>
+        <div class="panel-badge" id="priceTime">FETCHING...</div>
+      </div>
+      <div class="price-list" id="priceList">
+        <div style="text-align:center; padding:30px; color: var(--muted); font-size:13px; font-family:'Inter',sans-serif;">
+          Fetching market data<span class="loading-dots"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- RISK SCORE -->
+    <div class="panel panel-wide">
+      <div class="panel-header">
+        <div class="panel-title">MARKET RISK SCORE</div>
+        <div class="panel-badge" id="riskBadge">COMPUTED</div>
+      </div>
+      <div class="risk-body">
+        <div class="risk-score-big">
+          <div class="risk-circle" id="riskCircle">
+            <div class="risk-num" id="riskNum">—</div>
+            <div class="risk-lbl">RISK/100</div>
+          </div>
+          <div class="risk-details">
+            <div class="risk-status" id="riskStatus">CALCULATING...</div>
+            <div class="risk-desc" id="riskDesc">Analyzing macro conditions, volatility, and sentiment indicators...</div>
+          </div>
+        </div>
+        <div class="risk-bars" id="riskBars">
+          <div class="risk-bar-row">
+            <div class="risk-bar-label"><span>Market Volatility</span><span id="volPct">—</span></div>
+            <div class="risk-bar-track"><div class="risk-bar-fill" id="volBar" style="width:0%;background:var(--danger)"></div></div>
+          </div>
+          <div class="risk-bar-row">
+            <div class="risk-bar-label"><span>Sentiment Pressure</span><span id="sentPct">—</span></div>
+            <div class="risk-bar-track"><div class="risk-bar-fill" id="sentBar" style="width:0%;background:var(--warn)"></div></div>
+          </div>
+          <div class="risk-bar-row">
+            <div class="risk-bar-label"><span>Liquidation Risk</span><span id="liqPct">—</span></div>
+            <div class="risk-bar-track"><div class="risk-bar-fill" id="liqBar" style="width:0%;background:var(--accent2)"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- WALLET PORTFOLIO -->
+    <div class="panel panel-full" id="portfolioPanel">
+      <div class="panel-header">
+        <div class="panel-title">YOUR BASE PORTFOLIO</div>
+        <div class="panel-badge" id="portfolioBadge">CONNECT WALLET</div>
+      </div>
+      <div id="portfolioContent">
+        <div class="portfolio-empty">
+          <div class="big-icon">🔒</div>
+          Connect your wallet to scan your Base Network portfolio<br>
+          <span style="color: var(--accent); font-size: 12px;">We only read on-chain data. No signing required.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- DCA PLANNER -->
+    <div class="panel panel-wide">
+      <div class="panel-header">
+        <div class="panel-title">DCA PANIC PLANNER</div>
+        <div class="panel-badge">ANTI-FOMO TOOL</div>
+      </div>
+      <div class="dca-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Asset</label>
+            <select class="form-select" id="dcaAsset">
+              <option value="bitcoin">Bitcoin (BTC)</option>
+              <option value="ethereum">Ethereum (ETH)</option>
+              <option value="base">Base (BASE)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Budget (USD/period)</label>
+            <input type="number" class="form-input" id="dcaBudget" placeholder="100" value="100">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label">Frequency</label>
+            <select class="form-select" id="dcaFreq">
+              <option value="7">Weekly</option>
+              <option value="14">Bi-weekly</option>
+              <option value="30" selected>Monthly</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Duration (months)</label>
+            <input type="number" class="form-input" id="dcaMonths" placeholder="12" value="12">
+          </div>
+        </div>
+        <button class="calc-btn" onclick="calcDCA()">⬡ CALCULATE DCA PLAN</button>
+        <div class="dca-result" id="dcaResult">
+          <div class="dca-result-title">YOUR DCA PROJECTION</div>
+          <div class="dca-result-grid">
+            <div class="dca-metric">
+              <div class="dca-metric-val" id="dcaTotalInvest">—</div>
+              <div class="dca-metric-lbl">TOTAL INVESTED</div>
+            </div>
+            <div class="dca-metric">
+              <div class="dca-metric-val" id="dcaNumBuys">—</div>
+              <div class="dca-metric-lbl">NUMBER OF BUYS</div>
+            </div>
+            <div class="dca-metric">
+              <div class="dca-metric-val" id="dcaPerBuy">—</div>
+              <div class="dca-metric-lbl">PER PURCHASE</div>
+            </div>
+          </div>
+          <div id="dcaTip" style="margin-top:14px; font-size:12px; color:var(--muted); font-family:'Inter',sans-serif; line-height:1.7; padding:12px; background:var(--surface); border-radius:8px; border-left: 3px solid var(--accent);"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANIC SHIELD CHECKLIST -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">PANIC SHIELD</div>
+        <div class="panel-badge">LIVE STATUS</div>
+      </div>
+      <div class="panic-items" id="panicItems">
+        <div class="panic-item">
+          <div class="panic-icon">📊</div>
+          <div class="panic-text">
+            <div class="panic-title">Market Sentiment</div>
+            <div class="panic-desc">Fear & Greed index is in extreme fear territory. Historically, extreme fear = buying opportunity.</div>
+            <div class="panic-status status-red" id="panicSentStatus">EXTREME FEAR — CAUTION</div>
+          </div>
+        </div>
+        <div class="panic-item">
+          <div class="panic-icon">💧</div>
+          <div class="panic-text">
+            <div class="panic-title">Stablecoin Liquidity</div>
+            <div class="panic-desc">Stablecoin supply near record $316B. High dry powder signals recovery potential.</div>
+            <div class="panic-status status-ok">$316B AVAILABLE</div>
+          </div>
+        </div>
+        <div class="panic-item">
+          <div class="panic-icon">🏦</div>
+          <div class="panic-text">
+            <div class="panic-title">Institutional Conviction</div>
+            <div class="panic-desc">Spot BTC ETFs saw $1.5B+ inflows even during the crash. Institutions are buying dips.</div>
+            <div class="panic-status status-warn">ACCUMULATION PHASE</div>
+          </div>
+        </div>
+        <div class="panic-item">
+          <div class="panic-icon">⚡</div>
+          <div class="panic-text">
+            <div class="panic-title">Leverage Environment</div>
+            <div class="panic-desc">High open interest + macro fear = liquidation cascade risk. Avoid leveraged positions.</div>
+            <div class="panic-status status-red">HIGH LIQUIDATION RISK</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<footer>
+  ⬡ BASEGUARD — BUILT ON BASE NETWORK &nbsp;|&nbsp; NOT FINANCIAL ADVICE &nbsp;|&nbsp; DATA FROM COINGECKO & ALTERNATIVE.ME
+</footer>
+
+<script>
+// =====================
+// STATE
+// =====================
+let walletConnected = false;
+let walletAddress = null;
+let prices = {};
+let fearIndex = 25;
+
+// =====================
+// TOAST
+// =====================
+function showToast(msg, duration = 3000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), duration);
+}
+
+// =====================
+// WALLET CONNECT (Base Network)
+// =====================
+async function connectWallet() {
+  if (!window.ethereum) {
+    showToast('⚠️ No wallet found. Install MetaMask.');
+    return;
+  }
+
+  try {
+    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    walletAddress = accounts[0];
+
+    // Switch to Base Mainnet (chainId 8453)
+    try {
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0x2105' }],
+      });
+    } catch (switchErr) {
+      if (switchErr.code === 4902) {
+        await window.ethereum.request({
+          method: 'wallet_addEthereumChain',
+          params: [{
+            chainId: '0x2105',
+            chainName: 'Base',
+            nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+            rpcUrls: ['https://mainnet.base.org'],
+            blockExplorerUrls: ['https://basescan.org'],
+          }],
+        });
+      }
+    }
+
+    walletConnected = true;
+    const btn = document.getElementById('connectBtn');
+    btn.textContent = 'CONNECTED';
+    btn.classList.add('connected');
+
+    const shortAddr = walletAddress.slice(0, 6) + '...' + walletAddress.slice(-4);
+    document.getElementById('walletAddr').textContent = shortAddr;
+    document.getElementById('walletInfo').style.display = 'flex';
+    document.getElementById('portfolioBadge').textContent = shortAddr;
+
+    showToast('🟢 Wallet connected to Base Network!');
+    loadPortfolio();
+
+  } catch (err) {
+    console.error(err);
+    showToast('❌ Connection failed: ' + (err.message || 'Unknown error'));
+  }
+}
+
+// =====================
+// REAL-TIME PRICES — Binance WebSocket (bypasses CORS, true tick data)
+// =====================
+let ws = null;
+let wsReconnectTimer = null;
+
+function connectPriceSocket() {
+  const stream = 'wss://stream.binance.com:9443/stream?streams=btcusdt@ticker/ethusdt@ticker/usdcusdt@ticker';
+
+  if (ws) { try { ws.close(); } catch(e){} }
+
+  ws = new WebSocket(stream);
+
+  ws.onopen = () => {
+    console.log('Binance WS connected');
+    document.getElementById('priceTime').textContent = 'STREAMING ●';
+    if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      const t   = msg.data;
+      if (!t || !t.s) return;
+
+      const sym = t.s.toLowerCase(); // btcusdt / ethusdt / usdcusdt
+      const price  = parseFloat(t.c);   // current price
+      const chgPct = parseFloat(t.P);   // 24h % change
+
+      if (sym === 'btcusdt') {
+        prices.bitcoin = { usd: price, usd_24h_change: chgPct, usd_market_cap: parseFloat(t.q) };
+      } else if (sym === 'ethusdt') {
+        prices.ethereum = { usd: price, usd_24h_change: chgPct, usd_market_cap: parseFloat(t.q) };
+        prices['coinbase-wrapped-staked-eth'] = { usd: price, usd_24h_change: chgPct, usd_market_cap: 0 };
+      } else if (sym === 'usdcusdt') {
+        prices['usd-coin'] = { usd: price, usd_24h_change: chgPct, usd_market_cap: parseFloat(t.q) };
+      }
+
+      // Only re-render when we have all three
+      if (prices.bitcoin?.usd && prices.ethereum?.usd && prices['usd-coin']?.usd) {
+        renderPrices(prices);
+        renderStats(prices);
+        updateRiskFromPrices(prices);
+        updateTicker(prices);
+        document.getElementById('priceTime').textContent = 'LIVE ● ' + new Date().toLocaleTimeString();
+      }
+    } catch(e) { console.warn('WS parse error', e); }
+  };
+
+  ws.onerror = (e) => { console.warn('WS error', e); };
+
+  ws.onclose = () => {
+    console.warn('WS closed — reconnecting in 5s');
+    document.getElementById('priceTime').textContent = 'RECONNECTING...';
+    wsReconnectTimer = setTimeout(connectPriceSocket, 5000);
+  };
+}
+
+// Keep fetchPrices as an alias so init() still works
+async function fetchPrices() {
+  connectPriceSocket();
+}
+
+function applyFallback() {
+  const fallback = {
+    bitcoin:                       { usd: 83500, usd_24h_change: -1.8, usd_market_cap: 0 },
+    ethereum:                      { usd: 1580,  usd_24h_change: -2.4, usd_market_cap: 0 },
+    'coinbase-wrapped-staked-eth': { usd: 1580,  usd_24h_change: -2.4, usd_market_cap: 0 },
+    'usd-coin':                    { usd: 1.00,  usd_24h_change:  0.0, usd_market_cap: 0 },
+  };
+  prices = fallback;
+  renderPrices(fallback);
+  renderStats(fallback);
+  updateRiskFromPrices(fallback);
+  updateTicker(fallback);
+  document.getElementById('priceTime').textContent = 'CACHED · ' + new Date().toLocaleTimeString();
+  fearIndex = 32;
+  renderGauge(32, 'Fear (cached)');
+  renderFGIStat(32, 'Fear');
+  updatePanicSentiment(32);
+}
+
+function fmt(n) {
+  if (n >= 1000) return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  return '$' + n.toFixed(2);
+}
+
+function fmtChg(n) {
+  const sign = n >= 0 ? '+' : '';
+  return sign + n.toFixed(2) + '%';
+}
+
+function renderPrices(data) {
+  const coins = [
+    { id: 'bitcoin', name: 'Bitcoin', sym: 'BTC', icon: '₿', color: '#f7931a' },
+    { id: 'ethereum', name: 'Ethereum', sym: 'ETH', icon: 'Ξ', color: '#627eea' },
+    { id: 'coinbase-wrapped-staked-eth', name: 'cbETH', sym: 'cbETH', icon: 'cb', color: '#0052ff' },
+    { id: 'usd-coin', name: 'USD Coin', sym: 'USDC', icon: '$', color: '#2775ca' },
+  ];
+
+  const now = new Date().toLocaleTimeString();
+  document.getElementById('priceTime').textContent = 'LIVE · ' + now;
+
+  const list = document.getElementById('priceList');
+  list.innerHTML = coins.map(c => {
+    const d = data[c.id];
+    if (!d) return '';
+    const chg = d.usd_24h_change || 0;
+    const cls = chg >= 0 ? 'up' : 'down';
+    return `
+      <div class="price-row">
+        <div class="coin-info">
+          <div class="coin-icon" style="background: ${c.color}22; color:${c.color}">${c.icon}</div>
+          <div>
+            <div class="coin-name">${c.name}</div>
+            <div class="coin-sym">${c.sym}</div>
+          </div>
+        </div>
+        <div class="coin-price">
+          <div class="price-usd">${fmt(d.usd)}</div>
+          <div class="price-pct ${cls}">${fmtChg(chg)}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderStats(data) {
+  const btc = data.bitcoin;
+  const eth = data.ethereum;
+  if (btc) {
+    document.getElementById('btcPrice').textContent = fmt(btc.usd);
+    const c = btc.usd_24h_change || 0;
+    const el = document.getElementById('btcChange');
+    el.textContent = fmtChg(c) + ' (24h)';
+    el.className = 'stat-change ' + (c >= 0 ? 'up' : 'down');
+  }
+  if (eth) {
+    document.getElementById('ethPrice').textContent = fmt(eth.usd);
+    const c = eth.usd_24h_change || 0;
+    const el = document.getElementById('ethChange');
+    el.textContent = fmtChg(c) + ' (24h)';
+    el.className = 'stat-change ' + (c >= 0 ? 'up' : 'down');
+  }
+
+  // BTC dominance (rough calc from market caps)
+  const total = Object.values(data).reduce((s, d) => s + (d.usd_market_cap || 0), 0);
+  const btcCap = btc?.usd_market_cap || 0;
+  if (total > 0) {
+    const dom = ((btcCap / total) * 100).toFixed(1);
+    document.getElementById('domStat').textContent = dom + '%';
+    document.getElementById('domLabel').textContent = 'of tracked market cap';
+  }
+}
+
+// Fear & Greed is fetched inside fetchPrices() above via the same Anthropic API call
+async function fetchFearGreed() { /* bundled into fetchPrices */ }
+
+function renderGauge(value, label) {
+  document.getElementById('gaugeNum').textContent = value;
+
+  // Pick color
+  let color = value < 25 ? '#ff2255' : value < 45 ? '#ff6b35' : value < 55 ? '#ffd700' : value < 75 ? '#39ff14' : '#00d4ff';
+  document.getElementById('gaugeNum').style.color = color;
+
+  // Update needle: -90deg = 0, 0deg = 50, +90deg = 100
+  const angle = (value / 100) * 180 - 90;
+  document.getElementById('gaugeNeedle').style.transform = `rotate(${angle}deg)`;
+  document.getElementById('gaugeNeedle').setAttribute('transform', `rotate(${angle}, 100, 100)`);
+
+  document.getElementById('gaugeSentiment').textContent = label.toUpperCase();
+  document.getElementById('gaugeSentiment').style.borderColor = color;
+  document.getElementById('gaugeSentiment').style.color = color;
+  document.getElementById('gaugeSentiment').style.background = color + '15';
+}
+
+function renderFGIStat(value, label) {
+  document.getElementById('fgiStat').textContent = value + '/100';
+  document.getElementById('fgiLabel').textContent = label.toUpperCase();
+  let c = value < 25 ? 'var(--danger)' : value < 45 ? 'var(--warn)' : value < 55 ? '#ffd700' : 'var(--neon)';
+  document.getElementById('fgiStat').style.color = c;
+  document.getElementById('fgiLabel').style.color = c;
+}
+
+function updatePanicSentiment(value) {
+  const el = document.getElementById('panicSentStatus');
+  if (value < 25) {
+    el.textContent = 'EXTREME FEAR — BUY SIGNAL HISTORICALLY';
+    el.className = 'panic-status status-red';
+  } else if (value < 45) {
+    el.textContent = 'FEAR — CAUTION ADVISED';
+    el.className = 'panic-status status-warn';
+  } else if (value < 75) {
+    el.textContent = 'NEUTRAL/GREED — NORMAL CONDITIONS';
+    el.className = 'panic-status status-ok';
+  } else {
+    el.textContent = 'EXTREME GREED — TAKE PROFITS';
+    el.className = 'panic-status status-warn';
+  }
+}
+
+// =====================
+// RISK SCORE
+// =====================
+function updateRiskFromPrices(data) {
+  const btcChg = data.bitcoin?.usd_24h_change || 0;
+  const ethChg = data.ethereum?.usd_24h_change || 0;
+
+  // Volatility: how bad is 24h?
+  const volScore = Math.min(100, Math.abs(btcChg) * 8 + Math.abs(ethChg) * 5);
+  // Sentiment: fear index inversed
+  const sentScore = 100 - fearIndex;
+  // Liquidation: rough estimate based on volatility
+  const liqScore = Math.min(100, volScore * 0.9 + (sentScore * 0.3));
+
+  // Overall risk
+  const overall = Math.round((volScore * 0.35 + sentScore * 0.4 + liqScore * 0.25));
+
+  // Animate bars
+  setTimeout(() => {
+    document.getElementById('volBar').style.width = volScore + '%';
+    document.getElementById('sentBar').style.width = sentScore + '%';
+    document.getElementById('liqBar').style.width = liqScore + '%';
+  }, 500);
+
+  document.getElementById('volPct').textContent = Math.round(volScore) + '%';
+  document.getElementById('sentPct').textContent = Math.round(sentScore) + '%';
+  document.getElementById('liqPct').textContent = Math.round(liqScore) + '%';
+
+  document.getElementById('riskNum').textContent = overall;
+
+  const riskCircle = document.getElementById('riskCircle');
+  const riskStatus = document.getElementById('riskStatus');
+  const riskDesc = document.getElementById('riskDesc');
+
+  let color, status, desc;
+  if (overall >= 75) {
+    color = 'var(--danger)';
+    status = 'CRITICAL RISK';
+    desc = 'Extreme market conditions detected. Avoid new leveraged positions. Consider reducing exposure until sentiment stabilizes.';
+  } else if (overall >= 55) {
+    color = 'var(--warn)';
+    status = 'HIGH RISK';
+    desc = 'Market is under significant stress. DCA slowly if accumulating. Avoid panic selling — use your plan, not emotions.';
+  } else if (overall >= 35) {
+    color = '#ffd700';
+    status = 'MODERATE RISK';
+    desc = 'Conditions are volatile but manageable. Stick to your strategy. Review position sizes and ensure you\'re not over-leveraged.';
+  } else {
+    color = 'var(--neon)';
+    status = 'LOW RISK';
+    desc = 'Market conditions are relatively stable. Sentiment is healthy. Good environment for measured accumulation.';
+  }
+
+  document.getElementById('riskNum').style.color = color;
+  riskCircle.style.borderColor = color;
+  riskCircle.style.background = color.replace('var(', '').replace(')', '') + '08';
+  riskCircle.style.boxShadow = `0 0 20px ${color}44`;
+  riskStatus.textContent = status;
+  riskStatus.style.color = color;
+  riskDesc.textContent = desc;
+}
+
+// =====================
+// TICKER TAPE
+// =====================
+function updateTicker(data) {
+  const items = [
+    { sym: 'BTC', id: 'bitcoin' },
+    { sym: 'ETH', id: 'ethereum' },
+    { sym: 'cbETH', id: 'coinbase-wrapped-staked-eth' },
+    { sym: 'USDC', id: 'usd-coin' },
+    { sym: 'BASE NETWORK', id: null },
+    { sym: 'FEAR INDEX', id: null, special: fearIndex + '/100 • EXTREME FEAR' },
+  ];
+
+  let html = items.map(item => {
+    if (item.special) return `<div class="ticker-item"><span class="ticker-sym">⬡ ${item.sym}</span><span style="color:var(--warn)">${item.special}</span></div>`;
+    const d = item.id ? data[item.id] : null;
+    if (!d) return `<div class="ticker-item"><span class="ticker-sym">⬡ ${item.sym}</span><span style="color:var(--accent)">BASE NETWORK</span></div>`;
+    const chg = d.usd_24h_change || 0;
+    const cls = chg >= 0 ? 'up' : 'down';
+    return `<div class="ticker-item"><span class="ticker-sym">${item.sym}</span><span>${fmt(d.usd)}</span><span class="${cls}">${fmtChg(chg)}</span></div>`;
+  }).join('');
+
+  // Duplicate for seamless loop
+  const inner = document.getElementById('tickerInner');
+  inner.innerHTML = html + html;
+}
+
+// =====================
+// PORTFOLIO
+// =====================
+async function loadPortfolio() {
+  if (!walletAddress) return;
+
+  document.getElementById('portfolioContent').innerHTML = `
+    <div class="portfolio-empty">
+      <div class="big-icon">🔍</div>
+      Scanning Base Network<span class="loading-dots"></span>
+    </div>`;
+
+  try {
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    const balance = await provider.getBalance(walletAddress);
+    const ethBalance = parseFloat(ethers.formatEther(balance));
+    const ethPrice = prices.ethereum?.usd || 2450;
+    const ethValue = ethBalance * ethPrice;
+
+    // Known Base tokens to check (ERC-20 ABI minimal)
+    const erc20ABI = ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)'];
+    const tokens = [
+      { sym: 'USDC', addr: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', decimals: 6 },
+      { sym: 'cbETH', addr: '0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22', decimals: 18 },
+      { sym: 'DAI', addr: '0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb', decimals: 18 },
+      { sym: 'WETH', addr: '0x4200000000000000000000000000000000000006', decimals: 18 },
+    ];
+
+    const tokenBalances = [];
+
+    for (const token of tokens) {
+      try {
+        const contract = new ethers.Contract(token.addr, erc20ABI, provider);
+        const rawBal = await contract.balanceOf(walletAddress);
+        const bal = parseFloat(ethers.formatUnits(rawBal, token.decimals));
+        if (bal > 0.0001) {
+          tokenBalances.push({ ...token, balance: bal });
+        }
+      } catch (e) { /* skip */ }
+    }
+
+    // Render table
+    let rows = `<tr style="background: rgba(0,212,255,0.05)">
+      <td>ETH</td>
+      <td>Ethereum</td>
+      <td>${ethBalance.toFixed(4)}</td>
+      <td>${fmt(ethPrice)}</td>
+      <td>${fmt(ethValue)}</td>
+      <td>${getRiskTag(ethBalance, ethPrice)}</td>
+    </tr>`;
+
+    let totalValue = ethValue;
+
+    for (const t of tokenBalances) {
+      const price = t.sym === 'USDC' || t.sym === 'DAI' ? 1 : (t.sym === 'cbETH' ? (prices['coinbase-wrapped-staked-eth']?.usd || 2580) : (prices.ethereum?.usd || 2450));
+      const val = t.balance * price;
+      totalValue += val;
+      rows += `<tr>
+        <td>${t.sym}</td>
+        <td>${t.sym === 'USDC' ? 'USD Coin' : t.sym === 'cbETH' ? 'Coinbase Staked ETH' : t.sym}</td>
+        <td>${t.balance.toFixed(4)}</td>
+        <td>${fmt(price)}</td>
+        <td>${fmt(val)}</td>
+        <td>${getRiskTag(t.balance, price)}</td>
+      </tr>`;
+    }
+
+    document.getElementById('portfolioContent').innerHTML = `
+      <div style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+        <div>
+          <div style="font-size:10px; letter-spacing:2px; color:var(--muted); text-transform:uppercase; margin-bottom:4px;">Total Portfolio Value</div>
+          <div style="font-family:'Orbitron',sans-serif; font-size:28px; font-weight:900; color:var(--white)">${fmt(totalValue)}</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:10px; letter-spacing:2px; color:var(--muted); text-transform:uppercase; margin-bottom:4px;">Network</div>
+          <div style="color:var(--accent); font-size:13px; letter-spacing:1px;">⬡ BASE MAINNET</div>
+        </div>
+      </div>
+      <table class="portfolio-table">
+        <thead><tr>
+          <th>Token</th><th>Name</th><th>Balance</th><th>Price</th><th>Value</th><th>Risk</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div style="margin-top:14px; font-size:11px; color:var(--muted); font-family:'Inter',sans-serif;">
+        ✓ Read-only scan. No transactions signed. Always verify on <a href="https://basescan.org/address/${walletAddress}" target="_blank" style="color:var(--accent)">BaseScan</a>
+      </div>`;
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById('portfolioContent').innerHTML = `
+      <div class="portfolio-empty">
+        <div class="big-icon">⚠️</div>
+        Could not load portfolio data. Make sure you're on Base Network.<br>
+        <span style="color:var(--warn); font-size:12px;">${err.message}</span>
+      </div>`;
+  }
+}
+
+function getRiskTag(balance, price) {
+  const val = balance * price;
+  if (val < 10) return `<span class="panic-status status-ok" style="font-size:10px;">LOW</span>`;
+  if (val < 1000) return `<span class="panic-status status-warn" style="font-size:10px;">MODERATE</span>`;
+  return `<span class="panic-status status-red" style="font-size:10px;">HIGH</span>`;
+}
+
+// =====================
+// DCA PLANNER
+// =====================
+function calcDCA() {
+  const asset = document.getElementById('dcaAsset').value;
+  const budget = parseFloat(document.getElementById('dcaBudget').value) || 100;
+  const freqDays = parseInt(document.getElementById('dcaFreq').value) || 30;
+  const months = parseInt(document.getElementById('dcaMonths').value) || 12;
+
+  const totalDays = months * 30;
+  const numBuys = Math.floor(totalDays / freqDays);
+  const totalInvested = numBuys * budget;
+
+  document.getElementById('dcaTotalInvest').textContent = '$' + totalInvested.toLocaleString();
+  document.getElementById('dcaNumBuys').textContent = numBuys + 'x';
+  document.getElementById('dcaPerBuy').textContent = '$' + budget;
+
+  const tips = {
+    bitcoin: `DCA is the #1 strategy for surviving crypto winters. Historical data shows consistent DCA into BTC during fear periods outperforms lump-sum buying 70% of the time over 2-year windows. Your ${numBuys} purchases average out volatility automatically.`,
+    ethereum: `ETH has strong fundamentals with staking yield and deflationary supply. DCA into ETH on Base lets you accumulate while earning yield potential. With ${numBuys} buys over ${months} months, you reduce timing risk significantly.`,
+    base: `BASE ecosystem is growing rapidly. DCA with smaller amounts ($${budget}/period) across ${numBuys} purchases is ideal for emerging ecosystem tokens — high potential, managed risk.`,
+  };
+
+  document.getElementById('dcaTip').textContent = tips[asset] || tips.bitcoin;
+  document.getElementById('dcaResult').classList.add('show');
+  showToast('⬡ DCA plan calculated! Stick to the plan.');
+}
+
+// =====================
+// FEAR & GREED — alternative.me REST (works fine outside the artifact sandbox)
+// =====================
+async function fetchFearGreed() {
+  try {
+    const res = await fetch('https://api.alternative.me/fng/?limit=1&format=json');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const value = parseInt(data.data[0].value);
+    const label = data.data[0].value_classification;
+    fearIndex = value;
+    renderGauge(value, label);
+    renderFGIStat(value, label);
+    updatePanicSentiment(value);
+  } catch (e) {
+    // Estimate from BTC 24h change already loaded via WS
+    const btcChg = prices?.bitcoin?.usd_24h_change ?? -2;
+    const est = Math.round(Math.max(5, Math.min(95, 50 + btcChg * 3)));
+    const lbl = est < 25 ? 'Extreme Fear' : est < 45 ? 'Fear' : est < 55 ? 'Neutral' : est < 75 ? 'Greed' : 'Extreme Greed';
+    fearIndex = est;
+    renderGauge(est, lbl + ' (est.)');
+    renderFGIStat(est, lbl);
+    updatePanicSentiment(est);
+  }
+}
+
+// =====================
+// INIT
+// =====================
+async function init() {
+  connectPriceSocket();              // real-time WebSocket — no polling needed
+  setTimeout(fetchFearGreed, 2000);  // give WS 2s to get first price tick first
+  setInterval(fetchFearGreed, 300000);
+}
+
+init();
+
+// Stagger card animations
+document.querySelectorAll('.stat-card').forEach((el, i) => {
+  el.style.animationDelay = (i * 0.1) + 's';
+});
+</script>
+</body>
+</html>
